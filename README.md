@@ -185,6 +185,27 @@ your minimum profit.
   books a sale the list did not show).
 - Materials you had before: `/salv stock <material> <quantity> <cost each>`.
 
+### Stacked sales in 0.4.82
+
+If the Materials tab shows the right market price but the estimated disenchant value looks much too high, check
+the median sell price ratio. Older versions could treat the total of a sold stack as the price of each unit.
+For example, a stack of four sold at 5s each could appear as 20s each and a ratio of 400%. This could also stop
+Salvager matching the payment mail to the sale.
+
+New sales use the unit price of each sold portion. Existing records stay as they are unless you run the repair.
+
+1. Run `/salv repairstacks` to see how many records match. Previewing changes nothing.
+2. Run `/salv repairstacks confirm` to back up the ledger and apply the proposed changes. The repair estimates
+   legacy prices only when the total divides evenly and the resulting unit price is within 10% of the saved
+   market price. It keeps the paid invoice when untracked duplicate rows match the item, price, quantity and
+   collection time. It leaves archived totals alone.
+3. Check the Sales tab and scan prices and gear again. To undo the repair, use `/salv restore` while the
+   pre-repair backup is still the latest. Restoring replaces the entire ledger, including later activity.
+
+To leave your history intact and ignore its price ratios, select **Use AH prices only** under
+`/salv config` → **Scanning**. The auction cut and lost deposits still apply. The Materials tab continues to
+show your historical ratios.
+
 ## Commands
 
 `/salv` opens the window. `/salv help` lists the rest.
