@@ -35,6 +35,7 @@ local DEFAULTS = {
         -- old `salvager` setting ("auto" | "on" | "off", the Options until 0.4.0) is settled (ns.SettleSalvager).
         salvagerChance = 0.5,      -- the prior of the Salvager shape: one extra dust or essence half of the time (SDD 118)
         cut = 0.05,                -- auction house cut on sales
+        ahPricesOnly = false,      -- skip the personal sell price multiplier when valuing materials
         priceUnits = 20,           -- material price = average of the cheapest N units
         priceMaxAge = 6 * 3600,    -- seconds before a material price counts as old (when priceRescan is 0)
         priceRescan = 10,          -- minutes: Play scans the material prices again when they are older (0 = never)
@@ -724,7 +725,10 @@ function ns.SellRatioText(id)
     return text
 end
 
-local function ratioOf(id) return ns.SellRatio(id).ratio end
+local function ratioOf(id)
+    if ns.db.settings.ahPricesOnly then return 1 end
+    return ns.SellRatio(id).ratio
+end
 local function depositOf(id) return (ns.DepositPerUnit(id)) end
 
 --- The options of the forecast (Model.Value, Model.LossChance): the Salvager bonus, the cut, the sell price
@@ -1486,6 +1490,7 @@ local HELP = {
     "/salv bandodds <quality> <band> [armor|weapons] - the disenchant odds of one band, e.g. /salv bandodds 2 30 armor",
     "/salv log - the log window; /salv log 20 prints the last 20 lines in chat; /salv log export writes the log as "
         .. "text to the saved data (on /reload)",
+    "/salv repairstacks - preview corrections for old stack sales (add confirm to back up and apply)",
     "/salv reset ledger confirm - clear all purchases, stock and history (a backup is kept)",
     "/salv restore - put the last ledger backup back (it asks first)",
     "/salv windows reset - every Salvager window back on the screen, at its default place",
@@ -1646,6 +1651,20 @@ SlashCmdList.SALVAGER = function(msg)
         ns.Print("every window is back on the screen, at its default place")
     elseif cmd == "restore" then
         ns.Backup.AskRestore()
+    elseif cmd == "repairstacks" then
+        local apply = args[2] == "confirm"
+        local fixed, duplicates = Ledger.RepairStackPrices(ns.db.ledger, ns.Cut(), apply and ns.Backup.Save or nil)
+        if fixed + duplicates == 0 then
+            ns.Print("No old stack sales matched the repair checks.")
+        elseif not apply then
+            ns.Print("Possible corrections for %d stack prices and %d duplicate rows. No changes made.", fixed, duplicates)
+            ns.Print("This estimates old unit prices. Use /salv repairstacks confirm to back up and apply.")
+        else
+            ns.Log("INFO", "ledger", "repaired old stack sales", { fixed = fixed, duplicates = duplicates })
+            ns.Print("Corrected %d stack prices and removed %d duplicates. Use /salv restore to undo.", fixed, duplicates)
+            ns.Fire("SALVAGER_LEDGER")
+            ns.Fire("SALVAGER_SETTINGS")
+        end
     elseif cmd == "reset" and args[2] == "ledger" and args[3] == "confirm" then
         ns.Backup.Save("before /salv reset ledger")
         ns.db.ledger = Ledger.Reset(ns.db.ledger)
