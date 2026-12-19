@@ -502,7 +502,7 @@ end
 
 -- 0.4.82 could book the whole sold portion as the unit price. Only an AH row has
 -- a due time. A post made here already had a unit price, as does a paid invoice.
--- Without a backup callback this is a dry run. Never change a new, normalized sale.
+-- Only back up the ledger if there are changes. Leave new, normalized sales alone.
 function Ledger.RepairStackPrices(state, cutRate, backup)
     if state.stackPricesFixed then return 0, 0 end
     local fix, drop, groups = {}, {}, {}
@@ -546,7 +546,7 @@ function Ledger.RepairStackPrices(state, cutRate, backup)
     local fixed, removed = 0, 0
     for s in pairs(fix) do if not drop[s] then fixed = fixed + 1 end end
     for _ in pairs(drop) do removed = removed + 1 end
-    if not backup or fixed + removed == 0 then return fixed, removed end
+    if fixed + removed == 0 then return 0, 0 end
     backup("before correcting stack sale prices")
     local kept = {}
     for _, s in ipairs(state.sales) do
