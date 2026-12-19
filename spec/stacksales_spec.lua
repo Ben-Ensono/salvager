@@ -2,8 +2,9 @@ local wow = require("spec.wow")
 
 local DUST = 11083
 
-local function load()
+local function load(db, backups)
     local env = wow.install()
+    _G.SalvagerDB, _G.SalvagerBackup = db, backups
     env.items[DUST] = { name = "Soul Dust", quality = 1, ilvl = 1, classID = 7, commodity = true }
     local ns = wow.loadAddon()
     wow.fire(ns, "ADDON_LOADED", "Salvager")
@@ -86,29 +87,46 @@ describe("Sold commodity prices on Forever", function()
 end)
 
 describe("Legacy stack sales", function()
-    it("previews without writing, backs up once and keeps costs when correcting a sale", function()
+    local function oldAddon()
         local _, ns, ledger = load()
+        ns.db.stackPricesChecked = nil
         ns.Ledger.AddStock(ledger, DUST, 4, 1200)
         local s = ns.Ledger.SaleSeen(ledger, DUST, 4, 2000, 0.05, time())
         s.due, s.val = time() + 3000, 500
-        ns.Fire("SALVAGER_LEDGER")
-        assert.are.equal(4, ns.OwnSellRatio(DUST))
-        local before = ns.Util.Copy(ledger)
-        local previous = ns.Backup.Last()
-        SlashCmdList.SALVAGER("repairstacks")
-        assert.are.same(before, ledger)
-        assert.are.equal(previous, ns.Backup.Last())
-        SlashCmdList.SALVAGER("repairstacks confirm")
+        return ns
+    end
+
+    it("backs up and corrects old sales on first load, keeping costs and matching the payment", function()
+        local old = oldAddon()
+        local before = old.Util.Copy(old.db.ledger)
+        local _, ns, ledger = load(old.db)
         local backup = ns.Backup.Last()
         assert.are.same(before, backup.ledger)
+        local s = ledger.sales[1]
         assert.are.same({ 500, 2000, 100, 1900, 700, 1200 }, { s.each, s.gross, s.cut, s.net, s.profit, s.cost })
         assert.are.equal(1, ns.OwnSellRatio(DUST))
-        SlashCmdList.SALVAGER("repairstacks confirm")
-        assert.are.equal(backup, ns.Backup.Last())
-        assert.are.equal(500, s.each)
-        local extra, n = ns.Ledger.SalePaid(ledger, DUST, 4, 2000, 100, time() + 3600)
+        local _, again = load(ns.db, SalvagerBackup)
+        assert.are.equal(backup, again.Backup.Last())
+        assert.are.equal(1, #again.Backup.List())
+        local extra, n = again.Ledger.SalePaid(again.db.ledger, DUST, 4, 2000, 100, time() + 3600)
         assert.is_nil(extra)
         assert.are.equal(4, n)
+    end)
+
+    it("respects a restore on the next login", function()
+        local _, ns = load(oldAddon().db)
+        assert.is_true(ns.Backup.Restore())
+        local backup = ns.Backup.Last()
+        local _, again, ledger = load(ns.db, SalvagerBackup)
+        assert.are.equal(2000, ledger.sales[1].each)
+        assert.are.equal(4, again.OwnSellRatio(DUST))
+        assert.are.equal(backup, again.Backup.Last())
+    end)
+
+    it("finishes without a backup when there is nothing to repair", function()
+        local _, ns = load()
+        assert.is_true(ns.db.stackPricesChecked)
+        assert.is_nil(ns.Backup.Last())
     end)
 
     it("retires only untracked duplicates covered by the same payment", function()
